@@ -12,6 +12,8 @@ Plan: 12 months × 25 days × 4 passages, with a configurable start month/year.
 - Choose which tracks count toward your goal (Gospels, Acts – Revelation,
   Psalms & Wisdom, Old Testament)
 - Catch-up list of past days that aren't finished
+- Skip days: when you're behind, spend one of the month's free days (days
+  past 25) to push the schedule back a day; shows days behind and skip days left
 - "Read" links to each passage on BibleGateway
 - Progress is stored on the device (localStorage); move it between devices
   with Settings → Copy backup / Restore

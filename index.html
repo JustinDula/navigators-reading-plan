@@ -46,6 +46,7 @@ h1{font-size:17px;font-weight:700;margin:0;letter-spacing:-.01em}
 .btn:hover{border-color:var(--accent)}
 .btn.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
 .btn.danger{color:var(--warn);border-color:var(--warn)}
+.btn:disabled{opacity:.5;cursor:default;border-color:var(--line)}
 .meter{height:6px;background:var(--accent-soft);border-radius:99px;overflow:hidden}
 .meter i{display:block;height:100%;background:var(--accent);border-radius:99px;transition:width .3s}
 .stats{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums}
@@ -71,6 +72,8 @@ h2{font-size:12px;text-transform:uppercase;letter-spacing:.08em;color:var(--mute
 .p a:hover{text-decoration:underline}
 .behind{display:flex;flex-wrap:wrap;gap:6px}
 .chipbtn{border:1px solid var(--warn);background:var(--warn-soft);color:var(--warn);border-radius:99px;padding:4px 10px;font-size:13px;cursor:pointer;font-variant-numeric:tabular-nums}
+.skipbar{margin:0 0 10px}
+.skipbar div{display:flex;gap:6px}
 .ok{color:var(--accent);font-weight:500;margin:0}
 .months{display:grid;grid-template-columns:repeat(6,1fr);gap:6px;margin-bottom:14px}
 @media (max-width:480px){.months{grid-template-columns:repeat(4,1fr)}}
@@ -163,7 +166,7 @@ footer a{color:inherit}
 
   <footer>
     <p>Reading schedule: <a href="https://www.navigators.org/resource/bible-reading-plans/" target="_blank" rel="noopener">Navigators Bible Reading Plan</a>. ©2005 by The Navigators. All Rights Reserved. Adapted from The Discipleship Journal Bible Reading Plan. Reprints: Permission is granted to reprint unlimited copies of the Navigators Bible Reading Plan for non-commercial use. All copyright information must be retained.</p>
-    <p>This free, non-commercial tracker is not affiliated with or endorsed by The Navigators. 25 readings per month; days 26+ are free days for catching up. Progress is saved on this device.</p>
+    <p>This free, non-commercial tracker is not affiliated with or endorsed by The Navigators. 25 readings per month; days 26+ are free days for catching up, or use one early as a skip day when you fall behind. Progress is saved on this device.</p>
   </footer>
 </main>
 
@@ -486,11 +489,11 @@ let viewMonth = null;
 let pendingUnmark = null;
 
 function load(){
-  try { const s = JSON.parse(localStorage.getItem(KEY)); if (s && s.start) return {start:s.start, done:s.done || {}, tracks:validTracks(s.tracks), configured:true}; } catch(e){}
-  const n = new Date(); return {start:{y:n.getFullYear(), m:n.getMonth()}, done:{}, tracks:[true,true,true,true], configured:false};
+  try { const s = JSON.parse(localStorage.getItem(KEY)); if (s && s.start) return {start:s.start, done:s.done || {}, skips:Object(s.skips), tracks:validTracks(s.tracks), configured:true}; } catch(e){}
+  const n = new Date(); return {start:{y:n.getFullYear(), m:n.getMonth()}, done:{}, skips:{}, tracks:[true,true,true,true], configured:false};
 }
 function validTracks(t){ return Array.isArray(t) && t.length === 4 && t.some(Boolean) ? t.map(Boolean) : [true,true,true,true]; }
-const snapshot = () => ({start:state.start, done:state.done, tracks:state.tracks});
+const snapshot = () => ({start:state.start, done:state.done, skips:state.skips, tracks:state.tracks});
 function save(){
   state.configured = true;
   try { localStorage.setItem(KEY, JSON.stringify(snapshot())); } catch(e){}
@@ -506,7 +509,11 @@ const fmt = (dt, o) => dt.toLocaleDateString(undefined, o);
 function position(){
   const n = new Date();
   const idx = (n.getFullYear() - state.start.y) * 12 + (n.getMonth() - state.start.m);
-  return {idx, day:n.getDate()};
+  // Each skip day used pushes this month's remaining readings back one calendar day, eating one of the
+  // month's free days (days past 25). `day` is the reading scheduled for today, not the calendar day.
+  const cal = n.getDate(), free = new Date(n.getFullYear(), n.getMonth() + 1, 0).getDate() - 25;
+  const skips = Math.max(0, Math.min(Math.floor(+state.skips[idx]) || 0, free, cal - 1));
+  return {idx, day:cal - skips, skips, skipsLeft:Math.min(free - skips, free + 26 - cal)};
 }
 function behindList(){
   const {idx, day} = position(); const out = [];
@@ -530,7 +537,7 @@ function passages(m, d, prefix){
 
 function render(){
   const focusedId = document.activeElement && document.activeElement.id;
-  const {idx, day} = position();
+  const {idx, day, skips, skipsLeft} = position();
   const startDt = dateOf(0, 1), endDt = dateOf(11, 25);
   $("range").textContent = `${fmt(startDt, {month:"short", year:"numeric"})} – ${fmt(endDt, {month:"short", year:"numeric"})}`;
 
@@ -557,9 +564,14 @@ function render(){
   $("today").innerHTML = html;
 
   // Catch up
-  $("behind").innerHTML = behind.length
+  const inPlan = idx >= 0 && idx <= 11;
+  // Only offer a skip that helps: it turns yesterday's unfinished reading into today's.
+  const canSkip = inPlan && skipsLeft > 0 && day > 1 && day <= 26 && !dayDone(idx, day - 1);
+  const skipBar = inPlan && (behind.length || skips) ? `<div class="mbar skipbar"><span><b>${behind.length}</b> ${behind.length === 1 ? "day" : "days"} behind · <b>${skipsLeft}</b> skip ${skipsLeft === 1 ? "day" : "days"} left this month</span>
+    <div>${skips ? `<button class="btn" type="button" id="unskipBtn" data-skip="-1">Undo skip</button>` : ""}<button class="btn primary" type="button" id="skipBtn" data-skip="1"${canSkip ? "" : " disabled"}>Use skip day</button></div></div>` : "";
+  $("behind").innerHTML = skipBar + (behind.length
     ? `<div class="behind">${behind.map(([m, d]) => `<button class="chipbtn" type="button" data-jump="${m}.${d}">M${m+1} · Day ${d}</button>`).join("")}</div>`
-    : `<p class="ok">${idx < 0 ? "Nothing due yet." : "You're caught up."}</p>`;
+    : `<p class="ok">${idx < 0 ? "Nothing due yet." : "You're caught up."}</p>`);
 
   // Months
   if (viewMonth === null) viewMonth = Math.min(Math.max(idx, 0), 11);
@@ -578,7 +590,7 @@ function render(){
     const d = i + 1, c = dayDone(viewMonth, d);
     const isToday = viewMonth === idx && d === day;
     return `<article class="day${isToday ? " is-today" : ""}${c ? " complete" : ""}" id="day-${viewMonth}-${d}">
-      <div class="dhead"><div><b>Day ${d}</b><span>${fmt(dateOf(viewMonth, d), {weekday:"short", month:"short", day:"numeric"})}${isToday ? " · today" : ""}</span></div>
+      <div class="dhead"><div><b>Day ${d}</b><span>${fmt(dateOf(viewMonth, d + (viewMonth === idx && d >= day ? skips : 0)), {weekday:"short", month:"short", day:"numeric"})}${isToday ? " · today" : ""}</span></div>
       <button class="btn" type="button" id="all-${viewMonth}-${d}" data-all="${viewMonth}.${d}">${c ? "Unmark" : "Mark all"}</button></div>
       ${passages(viewMonth, d, "l")}</article>`;
   }).join("");
@@ -610,6 +622,10 @@ document.addEventListener("click", e => {
     pendingUnmark = null; save(); render(); return;
   }
   pendingUnmark = null;
+  if (b.dataset.skip){
+    const {idx, skips} = position();
+    state.skips[idx] = skips + +b.dataset.skip; save(); render(); return;
+  }
   if (b.dataset.month){ viewMonth = +b.dataset.month; render(); return; }
   if (b.dataset.all){
     const [m, d] = b.dataset.all.split(".").map(Number), all = dayDone(m, d);
@@ -639,7 +655,7 @@ $("startForm").addEventListener("submit", e => {
   e.preventDefault();
   const y = parseInt($("startYear").value, 10), m = parseInt($("startMonth").value, 10);
   if (!(y >= 2000 && y <= 2100)){ $("startMsg").textContent = "Enter a year between 2000 and 2100."; return; }
-  state.start = {y, m}; viewMonth = null; save(); render();
+  state.start = {y, m}; state.skips = {}; viewMonth = null; save(); render();
   $("startMsg").textContent = `Saved. Month 1 is ${MONTHS[m]} ${y}.`;
 });
 $("copyBackup").addEventListener("click", () => {
@@ -650,13 +666,13 @@ $("restoreBackup").addEventListener("click", () => {
   try {
     const s = JSON.parse(atob($("backup").value.trim()));
     if (!s.start || typeof s.done !== "object") throw 0;
-    state = {start:s.start, done:s.done, tracks:validTracks(s.tracks), configured:true}; viewMonth = null; save(); render(); openSettings(true);
+    state = {start:s.start, done:s.done, skips:Object(s.skips), tracks:validTracks(s.tracks), configured:true}; viewMonth = null; save(); render(); openSettings(true);
     $("backupMsg").textContent = "Progress restored.";
   } catch(e){ $("backupMsg").textContent = "That code isn't a valid backup. Paste the full code copied from this app."; }
 });
 $("resetBtn").addEventListener("click", () => { $("resetBtn").hidden = true; $("resetConfirm").hidden = false; });
 $("resetConfirm").addEventListener("click", () => {
-  state.done = {}; save(); render(); $("resetConfirm").hidden = true; $("resetBtn").hidden = false;
+  state.done = {}; state.skips = {}; save(); render(); $("resetConfirm").hidden = true; $("resetBtn").hidden = false;
   $("backupMsg").textContent = "Progress cleared.";
 });
 
