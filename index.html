@@ -158,6 +158,9 @@ footer a{color:inherit}
         <button class="btn danger" type="button" id="resetConfirm" hidden>Tap again to clear</button>
       </div>
       <p class="msg" id="backupMsg"></p>
+      <hr class="sep">
+      <div class="row"><button class="btn" type="button" id="updateBtn">Check for updates</button></div>
+      <p class="msg" id="updateMsg" role="status"></p>
     </form>
   </section>
 
@@ -676,6 +679,21 @@ $("resetBtn").addEventListener("click", () => { $("resetBtn").hidden = true; $("
 $("resetConfirm").addEventListener("click", () => {
   state.done = {}; state.skips = {}; save(); render(); $("resetConfirm").hidden = true; $("resetBtn").hidden = false;
   $("backupMsg").textContent = "Progress cleared.";
+});
+
+// Updates ship as a new sw.js (bumped CACHE). The new worker takes over at once, but the open page keeps the old HTML until reloaded.
+let swChanged = false, reloadOnChange = false;
+if (navigator.serviceWorker) navigator.serviceWorker.addEventListener("controllerchange", () => { swChanged = true; if (reloadOnChange) location.reload(); });
+$("updateBtn").addEventListener("click", async () => {
+  const msg = $("updateMsg");
+  try {
+    const reg = await navigator.serviceWorker.getRegistration();
+    msg.textContent = "Checking…";
+    await reg.update();
+    if (swChanged) return location.reload();
+    if (!reg.installing && !reg.waiting){ msg.textContent = "You're on the latest version."; return; }
+    msg.textContent = "Updating…"; reloadOnChange = true;
+  } catch(e){ msg.textContent = "Couldn't check for updates. Check your connection and try again."; }
 });
 
 render();
